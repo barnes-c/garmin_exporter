@@ -65,15 +65,11 @@ func setupFromYAML(ctx context.Context, logger *slog.Logger, cfg Config) (*Resul
 		}
 	}
 
-	// TODO(otelconf): contrib/otelconf v0.24.0 does not expose the
-	// constructed reader list and its pullReader path is a stub that
-	// always errors. Until upstream supports a YAML-declared Prometheus
-	// reader AND lets us extract its http.Handler, the exporter owns
-	// /metrics: we inject our own Prom reader via
-	// WithMeterProviderOptions and rejectPullReaders refuses any pull
-	// reader in the YAML. Upstream tracking: search
-	// opentelemetry-go-contrib issues for "otelconf prometheus reader
-	// handler".
+	// The exporter owns /metrics: our Prom reader is built in code and
+	// injected via WithMeterProviderOptions, which is the approach
+	// upstream documents for serving metrics from your own registry
+	// (opentelemetry-go-contrib#10013, #10031). rejectPullReaders keeps
+	// the YAML from declaring a second one.
 	sdk, err := otelconf.NewSDK(
 		otelconf.WithContext(ctx),
 		otelconf.WithOpenTelemetryConfiguration(*parsed),
