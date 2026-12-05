@@ -1,5 +1,5 @@
 GO        ?= go
-VERSION   := $(shell cat VERSION)
+VERSION   ?= $(or $(shell git describe --tags --always --dirty 2>/dev/null | sed 's/^v//'),dev)
 COMMIT    := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 BRANCH    := $(shell git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)
 DATE      := $(shell date -u +%Y%m%d-%H:%M:%S)
