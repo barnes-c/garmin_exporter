@@ -4,8 +4,8 @@ github.com/alecthomas/units v0.0.0-20240927000941-0f3dac36c52b h1:mimo19zliBX/vS
 github.com/alecthomas/units v0.0.0-20240927000941-0f3dac36c52b/go.mod h1:fvzegU4vN3H1qMT+8wDmzjAcDONcgo2/SZ/TyfdUOFs=
 github.com/andybalholm/brotli v1.3.0 h1:IdkhjSe/+34U+fP7FSR2Q6Poj1hnHUa2GoWmzXJd6qY=
 github.com/andybalholm/brotli v1.3.0/go.mod h1:rzTDkvFWvIrjDXZHkuS16NPggd91W3kUSvPlQ1pLaKY=
-github.com/barnes-c/go-garminconnect v1.1.1 h1:tqhPJDwEslI6XdjNSEBvRL9s3M2yzReM1LPDv3aQ0Jc=
-github.com/barnes-c/go-garminconnect v1.1.1/go.mod h1:/U5c4m1HcR/y0PJCROXu6DV9SlXE2GjLVzNPVayJxOM=
+github.com/barnes-c/go-garminconnect v1.1.2 h1:7rmDp2ZjuNUOP5XB3zefNePsNh3cPL/riUTaBernO0s=
+github.com/barnes-c/go-garminconnect v1.1.2/go.mod h1:Lr7gA6Npj6TPreU/l11FXnDnn91ODxCDn2cO5Wrshf0=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=
 github.com/beorn7/perks v1.0.1/go.mod h1:G2ZrVWU2WbWT9wwq4/hrbKbnv/1ERSJQ0ibhJ6rlkpw=
 github.com/cenkalti/backoff/v7 v7.0.3 h1:oJlXCmDgfNcGYViwioz1cZ1kHebejP4OLfJ/gqMQVWA=
