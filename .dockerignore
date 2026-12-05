@@ -4,4 +4,3 @@
 *.test
 garmin_token.json
 Makefile
-VERSION
