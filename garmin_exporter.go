@@ -4,12 +4,15 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/signal"
 	"os/user"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -45,8 +48,8 @@ var (
 		"username", "Garmin Connect username.",
 	).Envar("GARMIN_USERNAME").Required().String()
 	garminPassword = kingpin.Flag(
-		"password", "Garmin Connect password.",
-	).Envar("GARMIN_PASSWORD").Required().String()
+		"password", "Garmin Connect password. Only needed when --token-file holds no reusable token.",
+	).Envar("GARMIN_PASSWORD").String()
 	garminTokenFile = kingpin.Flag(
 		"token-file", "Path to cached OAuth2 token file.",
 	).Envar("GARMIN_TOKEN_FILE").Default("garmin_token.json").String()
@@ -156,6 +159,17 @@ func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 	runtime.GOMAXPROCS(*maxProcs)
 
+	if *garminPassword == "" {
+		if err := checkTokenFile(*garminTokenFile); err != nil {
+			msg := "No --password set and the cached token file is unusable"
+			if errors.Is(err, fs.ErrNotExist) {
+				msg = "No --password set and no cached token found; set GARMIN_PASSWORD for the initial login"
+			}
+			logger.Error(msg, "token_file", *garminTokenFile, "err", err)
+			os.Exit(1)
+		}
+	}
+
 	rootCtx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
@@ -237,7 +251,8 @@ func main() {
 	logger.Info("Collectors registered", "names", group.Names())
 
 	scrapeCtx, scrapeCancel := context.WithCancel(rootCtx)
-	go authManager.Run()
+	authErrCh := make(chan error, 1)
+	go func() { authErrCh <- authManager.Run() }()
 	go func() {
 		if err := authManager.Ready(rootCtx); err != nil {
 			return
@@ -278,6 +293,9 @@ func main() {
 			logger.Error("ListenAndServe failed", "err", err)
 			exitCode = 1
 		}
+	case err := <-authErrCh:
+		logger.Error("Cached Garmin token is no longer usable; restart with GARMIN_PASSWORD to log in again", "token_file", *garminTokenFile, "err", err)
+		exitCode = 1
 	case <-rootCtx.Done():
 		logger.Info("Shutdown signal received")
 	}
@@ -302,6 +320,38 @@ func main() {
 		fmt.Fprintf(os.Stderr, "OTel shutdown error: %v\n", err)
 	}
 	os.Exit(exitCode)
+}
+
+// checkTokenFile reports whether path holds something a token-only start can
+// use: a readable Garmin token that can also be written back, since the
+// library persists every refreshed token.
+func checkTokenFile(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var tok struct {
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+	}
+	if err := json.Unmarshal(data, &tok); err != nil || (tok.AccessToken == "" && tok.RefreshToken == "") {
+		return fmt.Errorf("%s does not contain a Garmin token", path)
+	}
+	// Rewrite the file the way the library saves it (temp file + rename), so
+	// read-only or single-file mounts fail here instead of at the first refresh.
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".garmin-token-check-*")
+	if err != nil {
+		return fmt.Errorf("token file is not writable: %w", err)
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	_, writeErr := tmp.Write(data)
+	if err := errors.Join(writeErr, tmp.Close()); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return fmt.Errorf("token file is not writable: %w", err)
+	}
+	return nil
 }
 
 // buildReadyChecks wires the readyz dependency checks. Each subsystem owns

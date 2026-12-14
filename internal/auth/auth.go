@@ -4,6 +4,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"math/rand"
 	"sync"
@@ -178,26 +179,34 @@ func (m *Manager) resetDelay() {
 }
 
 // Run runs the login loop: attempts an initial login (retrying on failure),
-// then re-logs in whenever a signal arrives on reauthCh.
-func (m *Manager) Run() {
+// then re-logs in whenever a signal arrives on reauthCh. It returns only when
+// a login fails with garminconnect.ErrCredentialsRequired, which no retry can
+// fix.
+func (m *Manager) Run() error {
 	ctx := context.Background()
-	for {
-		delay, ok := m.attemptLogin(ctx)
-		if ok {
-			break
-		}
-		m.sleep(delay)
+	if err := m.loginUntilSuccess(ctx); err != nil {
+		return err
 	}
 	for range m.reauthCh {
 		m.logger.Info("re-authenticating due to stale token")
 		m.resetDelay()
-		for {
-			delay, ok := m.attemptLogin(ctx)
-			if ok {
-				break
-			}
-			m.sleep(delay)
+		if err := m.loginUntilSuccess(ctx); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+func (m *Manager) loginUntilSuccess(ctx context.Context) error {
+	for {
+		delay, err := m.attemptLogin(ctx)
+		if err == nil {
+			return nil
+		}
+		if errors.Is(err, garminconnect.ErrCredentialsRequired) {
+			return err
+		}
+		m.sleep(delay)
 	}
 }
 
@@ -228,7 +237,7 @@ func (m *Manager) Client() *garmin.Client {
 	return m.client
 }
 
-func (m *Manager) attemptLogin(ctx context.Context) (time.Duration, bool) {
+func (m *Manager) attemptLogin(ctx context.Context) (time.Duration, error) {
 	tracer := otel.Tracer("garmin_exporter/auth")
 	_, span := tracer.Start(ctx, "garmin.auth.login")
 	defer span.End()
@@ -241,18 +250,22 @@ func (m *Manager) attemptLogin(ctx context.Context) (time.Duration, bool) {
 		m.resetDelay()
 		m.readyOnce.Do(func() { close(m.readyCh) })
 		m.logger.Info("Garmin login succeeded")
-		return 0, true
+		return 0, nil
 	}
 
 	span.RecordError(err)
 	span.SetStatus(codes.Error, "login failed")
 	span.SetAttributes(attribute.Bool("garmin.auth.success", false))
+	m.client.Set(nil)
+	if errors.Is(err, garminconnect.ErrCredentialsRequired) {
+		m.state.SetLoginFailure(time.Unix(0, 0)) // no retry scheduled
+		return 0, err
+	}
 
 	delay := m.nextDelay()
 	nextRetry := m.now().Add(delay)
 	span.SetAttributes(attribute.String("garmin.auth.next_retry", nextRetry.Format(time.RFC3339)))
-	m.client.Set(nil)
 	m.state.SetLoginFailure(nextRetry)
 	m.logger.Error("Garmin login failed", "err", err, "retry_after", delay.Round(time.Second).String(), "next_retry", nextRetry.Format(time.RFC3339))
-	return delay, false
+	return delay, err
 }
