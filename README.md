@@ -21,7 +21,7 @@ Or from source: `make build && GARMIN_USERNAME=... GARMIN_PASSWORD=... ./garmin_
 
 **MFA:** on first login the exporter prompts for a one-time code on stdin, so run it interactively once (`docker run -it`, or `stdin_open`/`tty` in Compose). The OAuth2 token is then cached to `--token-file` and refreshed automatically.
 
-**Token-only mode:** once `--token-file` holds a token, you can drop `GARMIN_PASSWORD` so it no longer sits on the host. The exporter keeps refreshing the token on its own; if Garmin ever revokes it, restart once with the password to log in again.
+**Token-only mode:** once `--token-file` holds a token, you can drop `GARMIN_PASSWORD` so it no longer sits on the host. The exporter keeps refreshing the token on its own. If the token can no longer be refreshed (e.g. the exporter was down for about a month), it exits with an error; restart once with the password to log in again. If Garmin revoked the token (password change, sign-out of all devices), also delete the token file first.
 
 See [`examples/`](examples) for Prometheus + Grafana and OTLP (Tempo, Loki) setups, and [`examples/dashboards`](examples/dashboards) for Grafana dashboards, also on grafana.com as [Today (26175)](https://grafana.com/grafana/dashboards/26175/), [Health (26176)](https://grafana.com/grafana/dashboards/26176/) and [Training (26174)](https://grafana.com/grafana/dashboards/26174/).
 

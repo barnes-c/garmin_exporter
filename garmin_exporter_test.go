@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -20,6 +22,33 @@ var (
 const (
 	address = "localhost:10043"
 )
+
+func TestCheckTokenFile(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	if err := checkTokenFile(filepath.Join(dir, "missing.json")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("missing file: expected fs.ErrNotExist, got %v", err)
+	}
+	for name, path := range map[string]string{
+		"directory": dir,
+		"empty":     write("empty.json", ""),
+		"not json":  write("bad.json", "not a token"),
+	} {
+		if err := checkTokenFile(path); err == nil || errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s: expected an unusable-file error, got %v", name, err)
+		}
+	}
+	if err := checkTokenFile(write("token.json", `{"access_token":"a"}`)); err != nil {
+		t.Errorf("valid token file: unexpected error %v", err)
+	}
+}
 
 func TestFileDescriptorLeak(t *testing.T) {
 	if _, err := os.Stat(binary); err != nil {

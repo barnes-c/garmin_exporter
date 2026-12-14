@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/signal"
@@ -157,8 +159,12 @@ func main() {
 	runtime.GOMAXPROCS(*maxProcs)
 
 	if *garminPassword == "" {
-		if _, err := os.Stat(*garminTokenFile); err != nil {
-			logger.Error("No --password set and no cached token found; set GARMIN_PASSWORD for the initial login", "token_file", *garminTokenFile, "err", err)
+		if err := checkTokenFile(*garminTokenFile); err != nil {
+			msg := "No --password set and the cached token file is unusable"
+			if errors.Is(err, fs.ErrNotExist) {
+				msg = "No --password set and no cached token found; set GARMIN_PASSWORD for the initial login"
+			}
+			logger.Error(msg, "token_file", *garminTokenFile, "err", err)
 			os.Exit(1)
 		}
 	}
@@ -244,7 +250,8 @@ func main() {
 	logger.Info("Collectors registered", "names", group.Names())
 
 	scrapeCtx, scrapeCancel := context.WithCancel(rootCtx)
-	go authManager.Run()
+	authErrCh := make(chan error, 1)
+	go func() { authErrCh <- authManager.Run() }()
 	go func() {
 		if err := authManager.Ready(rootCtx); err != nil {
 			return
@@ -285,6 +292,9 @@ func main() {
 			logger.Error("ListenAndServe failed", "err", err)
 			exitCode = 1
 		}
+	case err := <-authErrCh:
+		logger.Error("Cached Garmin token is no longer usable; restart with GARMIN_PASSWORD to log in again", "token_file", *garminTokenFile, "err", err)
+		exitCode = 1
 	case <-rootCtx.Done():
 		logger.Info("Shutdown signal received")
 	}
@@ -309,6 +319,19 @@ func main() {
 		fmt.Fprintf(os.Stderr, "OTel shutdown error: %v\n", err)
 	}
 	os.Exit(exitCode)
+}
+
+// checkTokenFile reports whether path holds something a token-only start can
+// use: a readable file with JSON content.
+func checkTokenFile(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if !json.Valid(data) {
+		return fmt.Errorf("%s does not contain a JSON token", path)
+	}
+	return nil
 }
 
 // buildReadyChecks wires the readyz dependency checks. Each subsystem owns

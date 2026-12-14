@@ -44,8 +44,8 @@ func TestManagerLoginFailureSchedulesRetry(t *testing.T) {
 		jitter: func() time.Duration { return 0 },
 	}
 
-	delay, ok := manager.attemptLogin(context.Background())
-	if ok {
+	delay, err := manager.attemptLogin(context.Background())
+	if err == nil {
 		t.Fatal("expected login attempt to fail")
 	}
 	if delay != time.Minute {
@@ -83,8 +83,8 @@ func TestManagerLoginSuccessInstallsClient(t *testing.T) {
 		jitter:  func() time.Duration { return 0 },
 	}
 
-	delay, ok := manager.attemptLogin(context.Background())
-	if !ok {
+	delay, err := manager.attemptLogin(context.Background())
+	if err != nil {
 		t.Fatal("expected login attempt to succeed")
 	}
 	if delay != 0 {
@@ -119,8 +119,8 @@ func TestManagerBackoffDelayIsCapped(t *testing.T) {
 	}
 
 	for _, want := range []time.Duration{time.Hour, 2 * time.Hour, 3 * time.Hour, 3 * time.Hour} {
-		delay, ok := manager.attemptLogin(context.Background())
-		if ok {
+		delay, err := manager.attemptLogin(context.Background())
+		if err == nil {
 			t.Fatal("expected login attempt to fail")
 		}
 		if delay != want {
@@ -159,7 +159,7 @@ func TestManagerRunReauthOnSignal(t *testing.T) {
 		jitter:   func() time.Duration { return 0 },
 	}
 
-	go manager.Run()
+	go func() { _ = manager.Run() }()
 	manager.TriggerReauth()
 
 	select {
@@ -169,6 +169,35 @@ func TestManagerRunReauthOnSignal(t *testing.T) {
 	}
 	if loginCount != 2 {
 		t.Fatalf("expected 2 login calls, got %d", loginCount)
+	}
+}
+
+func TestManagerRunStopsOnCredentialsRequired(t *testing.T) {
+	calls := 0
+	manager := Manager{
+		logger: slog.Default(),
+		login: func(string, string) (*garminconnect.Client, error) {
+			calls++
+			if calls == 1 {
+				return nil, errors.New("temporary network error")
+			}
+			return nil, fmt.Errorf("refresh failed: %w", garminconnect.ErrCredentialsRequired)
+		},
+		client:   garmin.NewClient(),
+		state:    NewState(),
+		delay:    backoffMin,
+		reauthCh: make(chan struct{}, 1),
+		readyCh:  make(chan struct{}),
+		now:      time.Now,
+		sleep:    func(time.Duration) {},
+		jitter:   func() time.Duration { return 0 },
+	}
+
+	if err := manager.Run(); !errors.Is(err, garminconnect.ErrCredentialsRequired) {
+		t.Fatalf("expected ErrCredentialsRequired, got %v", err)
+	}
+	if calls != 2 {
+		t.Fatalf("expected a retry after the temporary error, then a stop; got %d login calls", calls)
 	}
 }
 
@@ -207,7 +236,7 @@ func TestManagerReadySignalsOnFirstSuccess(t *testing.T) {
 	}
 
 	// First attempt fails; Ready must not return yet.
-	if _, ok := manager.attemptLogin(context.Background()); ok {
+	if _, err := manager.attemptLogin(context.Background()); err == nil {
 		t.Fatal("expected first login to fail")
 	}
 	earlyCtx, earlyCancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
@@ -217,7 +246,7 @@ func TestManagerReadySignalsOnFirstSuccess(t *testing.T) {
 	}
 
 	// Second attempt succeeds; Ready must return nil.
-	if _, ok := manager.attemptLogin(context.Background()); !ok {
+	if _, err := manager.attemptLogin(context.Background()); err != nil {
 		t.Fatal("expected second login to succeed")
 	}
 	if err := manager.Ready(context.Background()); err != nil {
@@ -225,7 +254,7 @@ func TestManagerReadySignalsOnFirstSuccess(t *testing.T) {
 	}
 
 	// Subsequent successes must not panic (sync.Once guards the close).
-	if _, ok := manager.attemptLogin(context.Background()); !ok {
+	if _, err := manager.attemptLogin(context.Background()); err != nil {
 		t.Fatal("expected third login to succeed")
 	}
 	if err := manager.Ready(context.Background()); err != nil {
