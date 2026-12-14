@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"os/user"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -322,14 +323,33 @@ func main() {
 }
 
 // checkTokenFile reports whether path holds something a token-only start can
-// use: a readable file with JSON content.
+// use: a readable Garmin token that can also be written back, since the
+// library persists every refreshed token.
 func checkTokenFile(path string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	if !json.Valid(data) {
-		return fmt.Errorf("%s does not contain a JSON token", path)
+	var tok struct {
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+	}
+	if err := json.Unmarshal(data, &tok); err != nil || (tok.AccessToken == "" && tok.RefreshToken == "") {
+		return fmt.Errorf("%s does not contain a Garmin token", path)
+	}
+	// Rewrite the file the way the library saves it (temp file + rename), so
+	// read-only or single-file mounts fail here instead of at the first refresh.
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".garmin-token-check-*")
+	if err != nil {
+		return fmt.Errorf("token file is not writable: %w", err)
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	_, writeErr := tmp.Write(data)
+	if err := errors.Join(writeErr, tmp.Close()); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return fmt.Errorf("token file is not writable: %w", err)
 	}
 	return nil
 }

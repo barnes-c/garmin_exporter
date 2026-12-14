@@ -40,13 +40,33 @@ func TestCheckTokenFile(t *testing.T) {
 		"directory": dir,
 		"empty":     write("empty.json", ""),
 		"not json":  write("bad.json", "not a token"),
+		"no token":  write("nothing.json", "{}"),
 	} {
 		if err := checkTokenFile(path); err == nil || errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("%s: expected an unusable-file error, got %v", name, err)
 		}
 	}
-	if err := checkTokenFile(write("token.json", `{"access_token":"a"}`)); err != nil {
+	valid := write("token.json", `{"access_token":"a"}`)
+	if err := checkTokenFile(valid); err != nil {
 		t.Errorf("valid token file: unexpected error %v", err)
+	}
+	if got, _ := os.ReadFile(valid); string(got) != `{"access_token":"a"}` {
+		t.Errorf("valid token file: content changed to %q", got)
+	}
+
+	if os.Geteuid() != 0 {
+		roDir := t.TempDir()
+		ro := filepath.Join(roDir, "token.json")
+		if err := os.WriteFile(ro, []byte(`{"access_token":"a"}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(roDir, 0500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(roDir, 0700) })
+		if err := checkTokenFile(ro); err == nil {
+			t.Error("read-only directory: expected a not-writable error")
+		}
 	}
 }
 

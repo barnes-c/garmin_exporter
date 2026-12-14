@@ -258,6 +258,7 @@ func (m *Manager) attemptLogin(ctx context.Context) (time.Duration, error) {
 	span.SetAttributes(attribute.Bool("garmin.auth.success", false))
 	m.client.Set(nil)
 	if errors.Is(err, garminconnect.ErrCredentialsRequired) {
+		m.state.SetLoginFailure(time.Unix(0, 0)) // no retry scheduled
 		return 0, err
 	}
 
