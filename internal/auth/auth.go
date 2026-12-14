@@ -4,6 +4,7 @@ package auth
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"math/rand"
 	"sync"
@@ -160,6 +161,9 @@ func NewManager(username, password, tokenFile string, logger *slog.Logger, clien
 	m.login = func(username, password string) (*garminconnect.Client, error) {
 		garminClient := m.newClient(tokenFile, garminconnect.WithMFAPrompt(mfaPrompt))
 		if err := garminClient.Login(context.Background(), username, password); err != nil {
+			if password == "" {
+				return nil, fmt.Errorf("cached token could not be reused and no password is set, restart with GARMIN_PASSWORD to log in again: %w", err)
+			}
 			return nil, err
 		}
 		return garminClient, nil

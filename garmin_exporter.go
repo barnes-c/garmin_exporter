@@ -45,8 +45,8 @@ var (
 		"username", "Garmin Connect username.",
 	).Envar("GARMIN_USERNAME").Required().String()
 	garminPassword = kingpin.Flag(
-		"password", "Garmin Connect password.",
-	).Envar("GARMIN_PASSWORD").Required().String()
+		"password", "Garmin Connect password. Only needed when --token-file holds no reusable token.",
+	).Envar("GARMIN_PASSWORD").String()
 	garminTokenFile = kingpin.Flag(
 		"token-file", "Path to cached OAuth2 token file.",
 	).Envar("GARMIN_TOKEN_FILE").Default("garmin_token.json").String()
@@ -155,6 +155,13 @@ func main() {
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 	runtime.GOMAXPROCS(*maxProcs)
+
+	if *garminPassword == "" {
+		if _, err := os.Stat(*garminTokenFile); err != nil {
+			logger.Error("No --password set and no cached token found; set GARMIN_PASSWORD for the initial login", "token_file", *garminTokenFile, "err", err)
+			os.Exit(1)
+		}
+	}
 
 	rootCtx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
